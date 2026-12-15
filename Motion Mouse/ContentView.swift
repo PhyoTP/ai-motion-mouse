@@ -29,13 +29,13 @@ struct ContentView: View {
             #else
             if session.paired {
                 Text("Hold your iPhone in portrait. Turn left or right, or tip it up and down to move the pointer.")
-                Text("Sensitivity").font(.headline)
-                Slider(value: $session.sensitivity, in: 200...1600)
-                    .accessibilityLabel("Pointer sensitivity")
-                HStack {
+                VStack {
                     Button("Left click") { session.click(right: false) }
                     Button("Right click") { session.click(right: true) }
                 }
+                Text("Sensitivity").font(.headline)
+                Slider(value: $session.sensitivity, in: 200...1600)
+                    .accessibilityLabel("Pointer sensitivity")
                 .controlSize(.large)
             } else {
                 Text("Start the receiver on your Mac, then enter its details here.")
@@ -62,4 +62,7 @@ struct ContentView: View {
         }
         #endif
     }
+}
+#Preview{
+    ContentView()
 }
