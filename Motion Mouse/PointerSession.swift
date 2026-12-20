@@ -7,6 +7,10 @@ import ApplicationServices
 import CoreMotion
 #endif
 
+enum ControlMode: Hashable {
+    case normal, presenter
+}
+
 @MainActor @Observable
 final class PointerSession {
     var status = "Offline"
@@ -21,6 +25,21 @@ final class PointerSession {
     #if os(macOS)
     private var listener: NWListener?
     #else
+    var mode: ControlMode = .normal {
+        didSet {
+            guard paired, mode != oldValue else { return }
+            if mode == .normal { startMotion() } else { motion.stopDeviceMotionUpdates() }
+        }
+    }
+
+    func scroll(pixels: Int32) {
+        if paired && mode == .normal { send("scroll \(pixels)") }
+    }
+
+    func changeSlide(next: Bool) {
+        if paired && mode == .presenter { send(next ? "next" : "previous") }
+    }
+
     private let motion = CMMotionManager()
     #endif
 
@@ -96,7 +115,7 @@ final class PointerSession {
         var previous: TimeInterval?
         motion.startDeviceMotionUpdates(to: .main) { [weak self] sample, error in
             MainActor.assumeIsolated {
-                guard let self, self.paired else { return }
+                guard let self, self.paired, self.mode == .normal else { return }
                 if let error { self.stop(error.localizedDescription); return }
                 guard let sample else { return }
                 defer { previous = sample.timestamp }
@@ -190,6 +209,26 @@ final class PointerSession {
             send("ready")
             return
         }
+        if line.hasPrefix("scroll "), let pixels = Int32(line.dropFirst(7)), pixels != 0 {
+            CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1,
+                    wheel1: pixels, wheel2: 0, wheel3: 0)?.post(tap: .cghidEventTap)
+            return
+        }
+        switch line {
+        case "scrollUp", "scrollDown":
+            CGEvent(scrollWheelEvent2Source: nil, units: .line, wheelCount: 1,
+                    wheel1: line == "scrollUp" ? 1 : -1, wheel2: 0, wheel3: 0)?.post(tap: .cghidEventTap)
+            return
+        case "next", "previous":
+            // macOS virtual key codes for the right and left arrows.
+            let key: CGKeyCode = line == "next" ? 124 : 123
+            for down in [true, false] {
+                CGEvent(keyboardEventSource: nil, virtualKey: key, keyDown: down)?.post(tap: .cghidEventTap)
+            }
+            return
+        default:
+            break
+        }
         guard let point = CGEvent(source: nil)?.location else { return }
         if line == "left" || line == "right" {
             let right = line == "right"
@@ -209,7 +248,7 @@ final class PointerSession {
         if line == "ready", !paired {
             paired = true
             status = "Connected"
-            startMotion()
+            if mode == .normal { startMotion() }
         }
         #endif
     }
